@@ -1358,6 +1358,8 @@ command -v eza      >/dev/null && alias lt='eza --tree --icons'
 command -v bat      >/dev/null && alias cat='bat --paging=never'
 command -v qrencode >/dev/null && alias qrencode='qrencode -t ansiutf8 -r'
 command -v uv       >/dev/null && alias uvu='uv tool upgrade --all'
+# 2026-11-27, `claude auth status`: a second CLAUDE_CONFIG_DIR has its own login.
+command -v claude   >/dev/null && alias claude2='CLAUDE_CONFIG_DIR="$HOME/.claude-2" claude'
 [[ -x "$HOME/bin/myshell-update" ]] && alias u="$HOME/bin/myshell-update"
 
 # Quick Look from the terminal (macOS only) — like pressing space in Finder.
