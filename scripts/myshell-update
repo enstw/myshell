@@ -367,6 +367,23 @@ if command -v codegraph &>/dev/null; then
     codegraph upgrade || warn "CodeGraph upgrade failed"
 fi
 
+# rclone — only the copy the installer put on Ubuntu from upstream's .deb,
+# which has no apt repo behind it. A brew rclone was covered by `brew upgrade`
+# above; a distro build (version carries "dfsg") belongs to `apt upgrade` and
+# is left alone. `selfupdate --package deb` fetches the current .deb and hands
+# it to dpkg, hence root; already current, it says so and exits 0.
+if command -v rclone &>/dev/null && command -v dpkg-query &>/dev/null; then
+    rclone_deb=$(dpkg-query -W -f='${Version}' rclone 2>/dev/null || true)
+    if [[ -n "$rclone_deb" && "$rclone_deb" != *dfsg* ]]; then
+        if [[ "$NO_SUDO" == "1" ]]; then
+            warn "no sudo — skipping rclone update"
+        else
+            log "Updating rclone..."
+            $SUDO rclone selfupdate --package deb || warn "rclone update failed"
+        fi
+    fi
+fi
+
 # Local drop-ins last (run_drop_ins, defined at the top, says why and how).
 run_drop_ins
 finish

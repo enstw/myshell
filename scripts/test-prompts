@@ -138,8 +138,10 @@ nopt_is() { normalize_optional_apps "$3" 2>/dev/null; is "$1" "$2" "$OPTIONAL_AP
 
 nopt_is "empty means none"       ""                            ''
 nopt_is "0 means none"           ""                            '0'
-nopt_is "5 means all four"       "quarto,pandoc,proxmark3,zed" '5'
+nopt_is "6 means all five"       "quarto,pandoc,proxmark3,zed,rclone" '6'
+nopt_is "all means all five"     "quarto,pandoc,proxmark3,zed,rclone" 'all'
 nopt_is "numbers map to names"   "quarto,zed"                  '1,4'
+nopt_is "5 is rclone"            "rclone"                      '5'
 nopt_is "names work"             "pandoc,proxmark3"            'pandoc,proxmark3'
 nopt_is "pm3 is an alias"        "proxmark3"                   'pm3'
 nopt_is "duplicates collapse"    "quarto"                      '1,quarto'

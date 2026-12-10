@@ -88,8 +88,8 @@ set -Eeuo pipefail
 #   ~/.local/bin in PATH so a stale pnpm copy would shadow them. claude and
 #   agy land in ~/.local/bin (already on PATH); opencode in ~/.opencode/bin.
 #
-# - Optional apps: quarto (+TinyTeX), pandoc (+xelatex), proxmark3 and Zed sit
-#   behind ONE menu like the agents one, recorded in
+# - Optional apps: quarto (+TinyTeX), pandoc (+xelatex), proxmark3, Zed and
+#   rclone sit behind ONE menu like the agents one, recorded in
 #   ~/.local/state/myshell/optional-apps, defaulting to none — they are heavy
 #   and machine-specific, so nothing installs them unasked. TinyTeX is shared
 #   by the quarto and pandoc entries so selecting both installs TeX once
@@ -102,6 +102,11 @@ set -Eeuo pipefail
 #   RfidResearchGroup tap: on Ubuntu it needs a from-source build whose
 #   dependency list and Makefile flags move with the firmware, so the step
 #   warns and points at the upstream guide rather than carrying that here.
+#   rclone is the brew formula on macOS and upstream's .deb on Ubuntu — never
+#   apt's, which the current LTS still ships at 1.60.1 (2022) while the cloud
+#   APIs it talks to keep moving (checked 2026-12-10: upstream was 1.76.1).
+#   The .deb has no apt repo behind it, so myshell-update keeps it current
+#   with `rclone selfupdate --package deb`.
 #
 # - tealdeer: the Rust `tealdeer`, not the Python `tldr`. Page language comes
 #   from $LANGUAGE (tealdeer has no language option of its own).
@@ -382,11 +387,12 @@ sudo_work_pending() {
                 dpkg -s "$p" >/dev/null 2>&1 && return 0                           # purge_conflicts
             done
             [[ -f /var/lib/command-not-found/commands.db ]] || return 0            # configure_command_not_found
-            # The optional apps that need root here: quarto's .deb and apt
-            # pandoc. Readable at all because warm_sudo now runs after the
-            # questions rather than before them.
+            # The optional apps that need root here: quarto's and rclone's
+            # .deb and apt pandoc. Readable at all because warm_sudo now runs
+            # after the questions rather than before them.
             [[ ",$opt," == *,quarto,* ]] && ! command -v quarto >/dev/null && return 0   # install_quarto
             [[ ",$opt," == *,pandoc,* && ",$opt," != *,quarto,* ]] && ! command -v pandoc >/dev/null && return 0   # install_pandoc (links Quarto's with quarto)
+            [[ ",$opt," == *,rclone,* ]] && ! command -v rclone >/dev/null && return 0   # install_rclone
             id -nG "$(id -un)" | grep -qw docker || return 0                       # configure_docker_group
             [[ -f /etc/dpkg/dpkg.cfg.d/excludes ]] && return 0                     # unminimize_ubuntu
         fi
@@ -493,7 +499,7 @@ choose_agents() {
 
 choose_optional_apps() {
     [[ -f "$STATE_DIR/optional-apps" ]] && return 0
-    sublog "Optional apps — pick numbers, comma-separated: 0 none, 1 quarto (+TinyTeX), 2 pandoc (+xelatex), 3 proxmark3, 4 Zed, 5 all."
+    sublog "Optional apps — pick numbers, comma-separated: 0 none, 1 quarto (+TinyTeX), 2 pandoc (+xelatex), 3 proxmark3, 4 Zed, 5 rclone, 6 all."
     sublog "Names work too: all, none, or e.g. quarto,zed."
     # Two statements, not one nested substitution — same reason as
     # choose_agents: a die inside ask has to fail the assignment rather than
@@ -1827,11 +1833,12 @@ normalize_optional_apps() {
     for token in ${raw//,/ }; do
         name=""
         case "$token" in
-            5|all) OPTIONAL_APPS="quarto,pandoc,proxmark3,zed"; return 0 ;;
+            6|all) OPTIONAL_APPS="quarto,pandoc,proxmark3,zed,rclone"; return 0 ;;
             1|quarto)        name=quarto ;;
             2|pandoc)        name=pandoc ;;
             3|proxmark3|pm3) name=proxmark3 ;;
             4|zed)           name=zed ;;
+            5|rclone)        name=rclone ;;
             0|none) ;;
             *) warn "unknown optional app '$token' (ignoring)" ;;
         esac
@@ -1844,7 +1851,7 @@ normalize_optional_apps() {
 }
 
 install_optional_apps() {
-    log "Optional apps — quarto, pandoc, proxmark3, Zed"
+    log "Optional apps — quarto, pandoc, proxmark3, Zed, rclone"
     choose_optional_apps
     local selected app
     selected=$(<"$STATE_DIR/optional-apps")
@@ -1855,7 +1862,7 @@ install_optional_apps() {
     sublog "selected: $selected (rm $STATE_DIR/optional-apps to re-choose)"
     for app in ${selected//,/ }; do
         case "$app" in
-            quarto|pandoc|proxmark3|zed) ;;
+            quarto|pandoc|proxmark3|zed|rclone) ;;
             *) warn "unknown optional app '$app' in $STATE_DIR/optional-apps (skipping)" ;;
         esac
     done
@@ -1865,6 +1872,7 @@ install_optional_apps() {
     [[ ",$selected," == *,pandoc,* ]]    && try_install "pandoc"    install_pandoc
     [[ ",$selected," == *,proxmark3,* ]] && try_install "proxmark3" install_proxmark3
     [[ ",$selected," == *,zed,* ]]       && try_install "Zed"       install_zed
+    [[ ",$selected," == *,rclone,* ]]    && try_install "rclone"    install_rclone
     true
 }
 
@@ -2011,6 +2019,46 @@ install_proxmark3() {
     brew tap RfidResearchGroup/proxmark3
     sublog "brew install --HEAD proxmark3"
     brew install --HEAD proxmark3
+}
+
+install_rclone() {
+    log "Installing rclone..."
+    if command -v rclone >/dev/null; then
+        sublog "already installed ($(command -v rclone)) — skipping"
+        return 0
+    fi
+    if [[ "$OS" == macos ]]; then
+        # The formula, kept current by `brew upgrade`. It is built without
+        # FUSE, so `rclone mount` is unavailable there (`rclone nfsmount` is
+        # the macOS route); everything else works.
+        brew_install_missing rclone
+        return 0
+    fi
+    if [[ "$NO_SUDO" == 1 ]]; then
+        warn "no sudo — cannot install the rclone .deb; skipping"
+        return 0
+    fi
+    # Upstream's .deb, not apt's rclone (see the header's optional-apps
+    # rule). rclone-current-linux-<arch>.deb is a stable name for the latest
+    # release, so there is no version to track here; myshell-update moves an
+    # installed copy forward.
+    local arch deb
+    case "$(dpkg --print-architecture)" in
+        amd64) arch=amd64 ;;
+        arm64) arch=arm64 ;;
+        *) warn "no rclone .deb wired up for $(dpkg --print-architecture) — skipping"; return 0 ;;
+    esac
+    deb=$(mktemp --suffix=.deb)
+    if ! curl -fsSL -o "$deb" "https://downloads.rclone.org/rclone-current-linux-$arch.deb"; then
+        rm -f "$deb"
+        warn "rclone download failed — skipping"
+        return 0
+    fi
+    sublog "apt install rclone-current-linux-$arch.deb"
+    # a+r for apt's sandbox user, as in install_quarto.
+    chmod a+r "$deb"
+    $SUDO apt-get install -y "$deb"
+    rm -f "$deb"
 }
 
 install_agents() {
