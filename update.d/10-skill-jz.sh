@@ -22,19 +22,30 @@
 # Without it (no claude, no access to the private repo) the skills stay linked,
 # so a failed install never leaves a machine without them.
 
-skilljz_repo="$HOME/workspace/skill-jz"
 skilljz_links="$HOME/.claude/skills"
 skilljz_plugin="enstw@skill-jz"
 
-# Silent no-op where the checkout isn't present (the NAS, a fresh box): this is
-# a personal repo that bootstrap does not install, not a missing dependency.
-if [[ -d "$skilljz_repo/.git" ]]; then
+# The checkout is only needed for the pull and the link fallback; the plugin
+# and mods come from GitHub. So the checkout is looked for where machines keep
+# it (SKILLJZ_REPO overrides), and a box without one still gets the plugin
+# when claude is installed. With neither, this is a silent no-op (the NAS).
+skilljz_repo=""
+for skilljz_c in "${SKILLJZ_REPO:-}" "$HOME/workspace/skill-jz" "$HOME/skill-jz"; do
+    if [[ -n "$skilljz_c" && -d "$skilljz_c/.git" ]]; then
+        skilljz_repo="$skilljz_c"
+        break
+    fi
+done
+
+if [[ -n "$skilljz_repo" ]] || command -v claude >/dev/null 2>&1; then
     log "Updating skill-jz and its Claude Code plugin..."
 
     # --ff-only: this checkout is read-mostly, so a diverged branch means real
     # local work that a merge commit would bury. Warn and carry on with the
     # plugin, which comes from GitHub, not from this checkout.
-    git -C "$skilljz_repo" pull --ff-only || warn "skill-jz: git pull failed"
+    if [[ -n "$skilljz_repo" ]]; then
+        git -C "$skilljz_repo" pull --ff-only || warn "skill-jz: git pull failed"
+    fi
 
     # Plugins need a claude that is installed and signed in; without either,
     # skip them. Signed out, the links are left as they are too: the plugin
@@ -109,7 +120,8 @@ if [[ -d "$skilljz_repo/.git" ]]; then
                     else
                         warn "skill-jz: $skilljz_mod update failed: ${skilljz_out##*$'\n'}"
                     fi
-                elif claude plugin install "$skilljz_mod" --marketplace ens-tw/skill-jz --scope user >/dev/null 2>&1; then
+                # `--marketplace ens-tw/skill-jz` refuses once skill-jz is known from another source (observed 2026-12-14).
+                elif claude plugin install "$skilljz_mod@skill-jz" --scope user >/dev/null 2>&1; then
                     sublog "installed the $skilljz_mod@skill-jz mod (run /reload-plugins in open sessions)"
                 else
                     warn "skill-jz: could not install the $skilljz_mod@skill-jz mod"
@@ -136,10 +148,10 @@ if [[ -d "$skilljz_repo/.git" ]]; then
         fi
     fi
 
-    mkdir -p "$skilljz_links"
-
-    if [[ "$skilljz_skip_links" -eq 1 ]]; then
+    if [[ -z "$skilljz_repo" || "$skilljz_skip_links" -eq 1 ]]; then
         :
+    elif ! mkdir -p "$skilljz_links"; then
+        warn "skill-jz: could not create $skilljz_links"
     elif [[ "$skilljz_installed" -eq 1 ]]; then
         # Remove every link into the checkout, live or dangling. Links into
         # other checkouts, and any real directory, are left alone.
