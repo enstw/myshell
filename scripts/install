@@ -1368,6 +1368,10 @@ command -v uv       >/dev/null && alias uvu='uv tool upgrade --all'
 command -v claude   >/dev/null && alias claude2='CLAUDE_CONFIG_DIR="$HOME/.claude-2" claude'
 [[ -x "$HOME/bin/myshell-update" ]] && alias u="$HOME/bin/myshell-update"
 
+# 2026-12-14, probed on Terminal.app (macOS 27): OSC 0 names the tab, an empty
+# one hands the title back to the terminal.
+tt() { printf '\e]0;%s\a' "$*" }
+
 # Quick Look from the terminal (macOS only) — like pressing space in Finder.
 # qlmanage blocks until the panel closes and is chatty, so background+disown
 # (&!) and silence it. Esc dismisses; multiple files get the arrow-key rail.
